@@ -11,7 +11,7 @@ export interface PrintableTagRow {
   qrSvg?: string;
 }
 
-type SheetPreset = {
+export type SheetPreset = {
   id: string;
   label: string;
   cols: number;
@@ -20,12 +20,50 @@ type SheetPreset = {
   totalRows: number | null;
 };
 
-const SHEET_PRESETS: SheetPreset[] = [
+export const SHEET_PRESETS: SheetPreset[] = [
   { id: "3x8", label: "3 × 8 (24-up sheet)", cols: 3, rows: 8, totalRows: 8 },
   { id: "4x10", label: "4 × 10 (40-up sheet)", cols: 4, rows: 10, totalRows: 10 },
   { id: "2x6", label: "2 × 6 (12-up sheet)", cols: 2, rows: 6, totalRows: 6 },
   { id: "roll", label: "Continuous Roll", cols: 2, rows: 0, totalRows: null },
 ];
+
+/**
+ * Splits printable labels into fixed-size sheets based on `preset.totalRows * preset.cols`.
+ * Continuous roll presets (`totalRows === null`) return a single unchunked sheet.
+ */
+export function chunkItemsForPrint(
+  items: PrintableTagRow[],
+  preset: Pick<SheetPreset, "cols" | "totalRows">,
+): PrintableTagRow[][] {
+  if (items.length === 0) return [];
+  if (preset.totalRows === null || preset.totalRows <= 0 || preset.cols <= 0) {
+    return [items];
+  }
+  const perSheet = preset.totalRows * preset.cols;
+  const pages: PrintableTagRow[][] = [];
+  for (let i = 0; i < items.length; i += perSheet) {
+    pages.push(items.slice(i, i + perSheet));
+  }
+  return pages;
+}
+
+function escapeCsvCell(value: string): string {
+  if (/[",\n\r]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+/**
+ * Serializes exported label rows into an RFC-4180 CSV containing serial, secret, and qrUrl.
+ */
+export function buildLabelsCsv(items: PrintableTagRow[]): string {
+  const header = "unitId,serial,scratchSecret,qrUrl";
+  const rows = items.map((item) =>
+    [item.unitId, item.serial, item.scratchSecret, item.qrUrl].map(escapeCsvCell).join(","),
+  );
+  return [header, ...rows].join("\n");
+}
 
 interface QrPrintPreviewModalProps {
   items: PrintableTagRow[];
@@ -52,6 +90,7 @@ export function QrPrintPreviewModal({ items, onClose }: QrPrintPreviewModalProps
   }
 
   const cols = preset.cols;
+  const pages = chunkItemsForPrint(items, preset);
 
   return (
     <>
@@ -70,6 +109,10 @@ export function QrPrintPreviewModal({ items, onClose }: QrPrintPreviewModalProps
             gap: 0;
             width: 100%;
             page-break-inside: avoid;
+          }
+          .print-sheet-break {
+            page-break-after: always;
+            break-after: page;
           }
           .print-label {
             padding: ${labelPadding}px !important;
@@ -92,9 +135,15 @@ export function QrPrintPreviewModal({ items, onClose }: QrPrintPreviewModalProps
         <div className="w-full max-w-5xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 print:hidden">
-            <h2 className="text-base font-bold text-slate-900">
-              QR Sticker Sheet Print Preview
-            </h2>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                QR Sticker Sheet Print Preview
+              </h2>
+              <p className="text-xs text-slate-500">
+                {items.length} {items.length === 1 ? "label" : "labels"} · {pages.length}{" "}
+                {pages.length === 1 ? "sheet" : "sheets"}
+              </p>
+            </div>
             <button
               type="button"
               aria-label="Close modal"
@@ -181,35 +230,42 @@ export function QrPrintPreviewModal({ items, onClose }: QrPrintPreviewModalProps
           {/* Preview grid */}
           <div
             id="veritag-print-root"
-            className="p-6"
+            className="space-y-6 p-6"
             style={{ fontSize: `${fontSize}pt` }}
           >
             {items.length === 0 ? (
               <p className="py-10 text-center text-sm text-slate-500">No labels to preview.</p>
             ) : (
-              <div
-                className="print-sheet"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: `repeat(${cols}, 1fr)`,
-                  gap: "1px",
-                }}
-              >
-                {items.map((item) => (
+              pages.map((pageItems, pageIdx) => {
+                const isLastPage = pageIdx === pages.length - 1;
+                return (
                   <div
-                    key={item.unitId}
-                    className="print-label"
-                    style={{ padding: `${labelPadding}px` }}
+                    key={`sheet-${pageIdx}`}
+                    data-testid="print-sheet"
+                    className={`print-sheet ${!isLastPage ? "print-sheet-break" : ""}`}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: `repeat(${cols}, 1fr)`,
+                      gap: "1px",
+                    }}
                   >
-                    <QrCodeCard
-                      serial={item.serial}
-                      scratchSecret={item.scratchSecret}
-                      qrUrl={item.qrUrl}
-                      qrSvg={item.qrSvg}
-                    />
+                    {pageItems.map((item) => (
+                      <div
+                        key={item.unitId}
+                        className="print-label"
+                        style={{ padding: `${labelPadding}px` }}
+                      >
+                        <QrCodeCard
+                          serial={item.serial}
+                          scratchSecret={item.scratchSecret}
+                          qrUrl={item.qrUrl}
+                          qrSvg={item.qrSvg}
+                        />
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                );
+              })
             )}
           </div>
         </div>

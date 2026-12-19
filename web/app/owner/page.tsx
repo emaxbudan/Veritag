@@ -6,6 +6,7 @@ import { PasskeyOnboardingModal } from "@/components/PasskeyOnboardingModal";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { TransferCountdownCard } from "@/components/TransferCountdownCard";
 import { WarrantyCertificate } from "@/components/WarrantyCertificate";
+import { WarrantyClaimForm } from "@/components/WarrantyClaimForm";
 import { PUBLIC_CONFIG } from "@/lib/stellar";
 import { useWallet } from "@/lib/wallet-context";
 
@@ -38,7 +39,6 @@ export default function OwnerPortalPage() {
   const [transferExpiresAt, setTransferExpiresAt] = useState<number | null>(null);
   const [redeemUnitId, setRedeemUnitId] = useState("");
   const [redeemCode, setRedeemCode] = useState("");
-  const [serviceCenterAddr, setServiceCenterAddr] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [selectedCertUnit, setSelectedCertUnit] = useState<OwnedProductItem | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -177,50 +177,6 @@ export default function OwnerPortalPage() {
     setRedeemCode("");
   }
 
-  async function handleFileClaim(unitId: string) {
-    if (!serviceCenterAddr.trim()) {
-      setFeedback("Enter an authorized service center Stellar address first.");
-      return;
-    }
-    if (session?.token) {
-      try {
-        const signedTxXdr = await signContractAction("file_claim");
-        const res = await fetch(`${PUBLIC_CONFIG.apiUrl}/v1/claims`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.token}`,
-          },
-          body: JSON.stringify({
-            unitId,
-            serviceCenter: serviceCenterAddr.trim(),
-            ...(signedTxXdr ? { signedTxXdr } : {}),
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            claimId: number;
-            sponsoredTxHash?: string;
-          };
-          setFeedback(
-            `Signed & filed warranty claim #${data.claimId} on-chain for service center ${serviceCenterAddr.slice(0, 10)}...${
-              data.sponsoredTxHash ? ` [Tx: ${data.sponsoredTxHash.slice(0, 12)}...]` : ""
-            }`,
-          );
-          return;
-        }
-        const err = (await res.json()) as { error?: string };
-        setFeedback(`Claim failed: ${err.error ?? res.statusText}`);
-        return;
-      } catch {
-        // Offline fallback
-      }
-    }
-    setFeedback(
-      `Warranty claim submitted for unit ${unitId.slice(0, 12)}... to service center ${serviceCenterAddr.slice(0, 10)}...`,
-    );
-  }
-
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 space-y-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -304,22 +260,6 @@ export default function OwnerPortalPage() {
                 >
                   Download Warranty Certificate
                 </button>
-                <div className="flex gap-2 sm:col-span-2">
-                  <input
-                    type="text"
-                    placeholder="Service Center G..."
-                    value={serviceCenterAddr}
-                    onChange={(e) => setServiceCenterAddr(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleFileClaim(item.unitId)}
-                    className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                  >
-                    File Claim
-                  </button>
-                </div>
               </div>
 
               {transferCode && (
@@ -375,6 +315,15 @@ export default function OwnerPortalPage() {
           </button>
         </form>
       </div>
+
+      <WarrantyClaimForm
+        units={products}
+        onClaimSubmitted={(result) =>
+          setFeedback(
+            `Filed warranty claim #${result.claimId} (Evidence SHA-256: ${result.reportHash.slice(0, 14)}...)`,
+          )
+        }
+      />
 
       {selectedCertUnit && (
         <WarrantyCertificate

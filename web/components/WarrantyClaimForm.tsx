@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import { useI18n } from "../lib/i18n";
 import { PUBLIC_CONFIG } from "../lib/stellar";
 import { useWallet } from "../lib/wallet-context";
@@ -21,6 +21,32 @@ export const CLAIM_ISSUE_CATEGORIES = [
 ] as const;
 
 export const MAX_EVIDENCE_PHOTOS = 3;
+export const MAX_EVIDENCE_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const ALLOWED_EVIDENCE_EXTENSIONS = /\.(jpe?g|png|gif|webp|avif|heic|heif|svg|pdf)$/i;
+
+export function isImageEvidenceFile(file: File): boolean {
+  if (file.type.startsWith("image/")) return true;
+  if (!file.type && /\.(jpe?g|png|gif|webp|avif|heic|heif|svg)$/i.test(file.name)) return true;
+  return false;
+}
+
+/**
+ * Validates an uploaded evidence file against allowed MIME types/extensions (`image/*`, `application/pdf`)
+ * and max file size (10 MB). Returns an error message or `null` when valid.
+ */
+export function validateEvidenceFile(file: File): string | null {
+  const mimeAllowed =
+    file.type.startsWith("image/") || file.type === "application/pdf";
+  const extAllowed = !file.type && ALLOWED_EVIDENCE_EXTENSIONS.test(file.name);
+  if (!mimeAllowed && !extAllowed) {
+    return `"${file.name}" is not a supported file type. Upload an image or PDF.`;
+  }
+  if (file.size > MAX_EVIDENCE_FILE_SIZE_BYTES) {
+    return `"${file.name}" exceeds the 10 MB maximum file size.`;
+  }
+  return null;
+}
 
 export interface WarrantyClaimValidationInput {
   unitId: string;
@@ -259,16 +285,51 @@ export function WarrantyClaimForm({
   const [serviceCenter, setServiceCenter] = useState(defaultServiceCenter);
   const [description, setDescription] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [previewUrls, setPreviewUrls] = useState<Array<string | null>>([]);
   const [dragActive, setDragActive] = useState(false);
   const [phase, setPhase] = useState<"idle" | "compressing" | "uploading" | "submitting">("idle");
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<SubmittedClaimResult | null>(null);
 
+  useEffect(() => {
+    if (units.length > 0 && (!unitId || !units.some((u) => u.unitId === unitId))) {
+      setUnitId(units[0]!.unitId);
+    }
+  }, [units, unitId]);
+
+  useEffect(() => {
+    const urls = files.map((file) =>
+      isImageEvidenceFile(file) && typeof URL.createObjectURL === "function"
+        ? URL.createObjectURL(file)
+        : null,
+    );
+    setPreviewUrls(urls);
+    return () => {
+      if (typeof URL.revokeObjectURL === "function") {
+        urls.forEach((url) => {
+          if (url) URL.revokeObjectURL(url);
+        });
+      }
+    };
+  }, [files]);
+
   function addFiles(incoming: FileList | File[]) {
-    const images = Array.from(incoming).filter((f) => f.type.startsWith("image/") || f.name);
-    if (images.length === 0) return;
-    setFiles((prev) => [...prev, ...images].slice(0, MAX_EVIDENCE_PHOTOS));
-    setError(null);
+    const validFiles: File[] = [];
+    const rejections: string[] = [];
+
+    for (const file of Array.from(incoming)) {
+      const fileError = validateEvidenceFile(file);
+      if (fileError) {
+        rejections.push(fileError);
+      } else {
+        validFiles.push(file);
+      }
+    }
+
+    if (validFiles.length > 0) {
+      setFiles((prev) => [...prev, ...validFiles].slice(0, MAX_EVIDENCE_PHOTOS));
+    }
+    setError(rejections.length > 0 ? rejections[0]! : null);
   }
 
   function handleDrop(e: DragEvent<HTMLDivElement>) {
@@ -458,7 +519,7 @@ export function WarrantyClaimForm({
             Select Photos ({files.length}/{MAX_EVIDENCE_PHOTOS})
             <input
               type="file"
-              accept="image/*"
+              accept="image/*,application/pdf"
               multiple
               disabled={files.length >= MAX_EVIDENCE_PHOTOS}
               onChange={(e) => {
@@ -472,23 +533,39 @@ export function WarrantyClaimForm({
 
         {files.length > 0 && (
           <ul className="mt-2.5 space-y-1.5">
-            {files.map((file, index) => (
-              <li
-                key={`${file.name}-${index}`}
-                className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
-              >
-                <span className="truncate font-medium text-slate-700">
-                  {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => removeFile(index)}
-                  className="ml-2 text-red-600 hover:text-red-800"
+            {files.map((file, index) => {
+              const previewUrl = previewUrls[index] ?? null;
+              return (
+                <li
+                  key={`${file.name}-${index}`}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
                 >
-                  Remove
-                </button>
-              </li>
-            ))}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt={file.name}
+                        className="h-10 w-10 shrink-0 rounded-md border border-slate-200 object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white font-mono text-[10px] font-bold text-slate-600">
+                        PDF
+                      </span>
+                    )}
+                    <span className="truncate font-medium text-slate-700">
+                      {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeFile(index)}
+                    className="ml-2 shrink-0 text-red-600 hover:text-red-800"
+                  >
+                    Remove
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

@@ -1,13 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { BrandAnalyticsPanel } from "@/components/BrandAnalyticsPanel";
+import { BrandRecallModal, type RecallModalSubmitPayload } from "@/components/BrandRecallModal";
 import { type BatchCommitPayload } from "@/components/BatchUploadWizard";
 import { MetricCardSkeleton } from "@/components/MetricCardSkeleton";
 import { QrCodeCard } from "@/components/QrCodeCard";
-import { QrPrintPreviewModal, type PrintableTagRow } from "@/components/QrPrintPreviewModal";
+import {
+  buildLabelsCsv,
+  QrPrintPreviewModal,
+  type PrintableTagRow,
+} from "@/components/QrPrintPreviewModal";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { PUBLIC_CONFIG } from "@/lib/stellar";
 import { useWallet } from "@/lib/wallet-context";
+
+const INLINE_LABELS_PER_PAGE = 12;
 
 interface BrandBatchSummary {
   batchCode: string;
@@ -15,6 +23,7 @@ interface BrandBatchSummary {
   merkleRoot: string;
   unitCount: number;
   activatedCount: number;
+  scanCount?: number;
   warrantyMonths: number;
   recalled: boolean;
 }
@@ -26,7 +35,20 @@ export default function BrandDashboardPage() {
   const [serviceCenterInput, setServiceCenterInput] = useState("");
   const [authorizedCenters, setAuthorizedCenters] = useState<string[]>([]);
   const [exportedLabels, setExportedLabels] = useState<PrintableTagRow[]>([]);
+  const [exportedBatchId, setExportedBatchId] = useState<string | null>(null);
+  const [inlinePreviewPage, setInlinePreviewPage] = useState(1);
+  const [downloadedBatchIds, setDownloadedBatchIds] = useState<Record<string, boolean>>({});
+  const [purgeConfirmBatchId, setPurgeConfirmBatchId] = useState<string | null>(null);
   const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
+
+  const [recallModalState, setRecallModalState] = useState<{
+    isOpen: boolean;
+    mode: "batch" | "unit";
+    batchId: string;
+    batchCode: string;
+  }>({ isOpen: false, mode: "batch", batchId: "", batchCode: "" });
+  const [isRecalling, setIsRecalling] = useState(false);
+  const [recallError, setRecallError] = useState<string | null>(null);
 
   const [batches, setBatches] = useState<BrandBatchSummary[]>([
     {
@@ -72,9 +94,12 @@ export default function BrandDashboardPage() {
       if (batchesRes.ok) {
         const data = (await batchesRes.json()) as {
           batches: Array<{
+            batchCode?: string;
             batchId: string;
             merkleRoot: string;
             unitCount: number;
+            activatedCount?: number;
+            scanCount?: number;
             warrantyMonths: number;
             recalled: boolean;
           }>;
@@ -82,11 +107,12 @@ export default function BrandDashboardPage() {
         if (data.batches.length > 0) {
           setBatches(
             data.batches.map((b, idx) => ({
-              batchCode: `BATCH-${idx + 1} (${b.batchId.slice(0, 8)})`,
+              batchCode: b.batchCode ?? `BATCH-${idx + 1} (${b.batchId.slice(0, 8)})`,
               batchId: b.batchId,
               merkleRoot: b.merkleRoot,
               unitCount: b.unitCount,
-              activatedCount: 0,
+              activatedCount: b.activatedCount ?? 0,
+              scanCount: b.scanCount ?? 0,
               warrantyMonths: b.warrantyMonths,
               recalled: b.recalled,
             })),
@@ -317,6 +343,58 @@ export default function BrandDashboardPage() {
     );
   }
 
+  function triggerCsvDownload(items: PrintableTagRow[], batchId: string | null) {
+    const csv = buildLabelsCsv(items);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = batchId ? `veritag-batch-${batchId.slice(0, 12)}.csv` : "veritag-labels.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    if (batchId) {
+      setDownloadedBatchIds((prev) => ({ ...prev, [batchId]: true }));
+    }
+    setNotice(`Downloaded CSV with ${items.length} printable QR & scratch-off labels.`);
+  }
+
+  async function handleDownloadBatchCsv(batchId: string): Promise<boolean> {
+    if (exportedBatchId === batchId && exportedLabels.length > 0) {
+      triggerCsvDownload(exportedLabels, batchId);
+      return true;
+    }
+    if (session?.token) {
+      try {
+        const res = await fetch(
+          `${PUBLIC_CONFIG.apiUrl}/v1/brands/batches/${batchId}/export?purge=false`,
+          {
+            headers: { Authorization: `Bearer ${session.token}` },
+          },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            units: PrintableTagRow[];
+          };
+          setExportedLabels(data.units);
+          setExportedBatchId(batchId);
+          setInlinePreviewPage(1);
+          triggerCsvDownload(data.units, batchId);
+          return true;
+        }
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setNotice(`Export failed: ${err.error ?? res.statusText}`);
+        return false;
+      } catch {
+        // Offline fallback
+      }
+    }
+    setDownloadedBatchIds((prev) => ({ ...prev, [batchId]: true }));
+    setNotice(`Prepared CSV export for batch ${batchId.slice(0, 12)}...`);
+    return true;
+  }
+
   async function handleExportBatch(batchId: string, purge: boolean) {
     if (session?.token) {
       try {
@@ -331,7 +409,10 @@ export default function BrandDashboardPage() {
             units: PrintableTagRow[];
             secretsPurged: boolean;
           };
-          setExportedLabels(data.units.slice(0, 12));
+          setExportedLabels(data.units);
+          setExportedBatchId(batchId);
+          setInlinePreviewPage(1);
+          setPurgeConfirmBatchId(null);
           setNotice(
             `Exported ${data.units.length} printable SVG QR labels${
               data.secretsPurged ? " and purged raw secrets from database" : ""
@@ -339,43 +420,79 @@ export default function BrandDashboardPage() {
           );
           return;
         }
-        const err = (await res.json()) as { error?: string };
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
         setNotice(`Export notice: ${err.error ?? res.statusText}`);
         return;
       } catch {
         // Offline fallback
       }
     }
+    setPurgeConfirmBatchId(null);
     setNotice(`Exported print file for batch ${batchId.slice(0, 12)}...`);
   }
 
-  async function handleRecall(batchId: string) {
-    if (session?.token) {
-      try {
-        const signedTxXdr = await signContractAction("recall_batch");
-        await fetch(`${PUBLIC_CONFIG.apiUrl}/v1/brands/recall`, {
+  async function handleRecallSubmit(payload: RecallModalSubmitPayload) {
+    setRecallError(null);
+    setIsRecalling(true);
+
+    const requestBody =
+      payload.mode === "batch"
+        ? {
+            mode: "batch" as const,
+            batchId: payload.batchId,
+            reason: `[${payload.severity}] [${payload.reasonCode}] ${payload.officialNotice}`,
+          }
+        : {
+            mode: "unit" as const,
+            unitId: payload.unitIdOrSerial,
+            reason: `[${payload.flagReason}] ${payload.notes || `Unit flagged for ${payload.flagReason}`}`,
+          };
+
+    try {
+      if (session?.token) {
+        const method = payload.mode === "batch" ? "recall_batch" : "flag_unit";
+        const signedTxXdr = await signContractAction(method);
+        const res = await fetch(`${PUBLIC_CONFIG.apiUrl}/v1/brands/recall`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${session.token}`,
           },
           body: JSON.stringify({
-            mode: "batch",
-            batchId,
-            reason: "Manufacturer safety recall broadcast",
+            ...requestBody,
             ...(signedTxXdr ? { signedTxXdr } : {}),
           }),
         });
-      } catch {
-        // Offline fallback
+
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as { error?: string };
+          const message = errData.error ?? (res.statusText || `HTTP ${res.status}`);
+          setRecallError(`Recall rejected by server: ${message}`);
+          setNotice(`Recall failed: ${message}`);
+          return;
+        }
       }
+
+      if (payload.mode === "batch") {
+        setBatches((prev) =>
+          prev.map((b) => (b.batchId === payload.batchId ? { ...b, recalled: true } : b)),
+        );
+        setNotice(
+          `Emergency ${payload.severity} batch recall (${payload.reasonCode}) broadcast for ${payload.batchCode} — all public QR scans now show Safety Recall immediately.`,
+        );
+      } else {
+        setNotice(
+          `Flagged unit ${payload.unitIdOrSerial} on-chain for ${payload.flagReason}.`,
+        );
+      }
+      setRecallModalState((prev) => ({ ...prev, isOpen: false }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Network error while broadcasting recall";
+      setRecallError(`Recall request failed: ${message}`);
+      setNotice(`Recall failed: ${message}`);
+    } finally {
+      setIsRecalling(false);
     }
-    setBatches((prev) =>
-      prev.map((b) => (b.batchId === batchId ? { ...b, recalled: true } : b)),
-    );
-    setNotice(
-      `Emergency batch recall broadcast for ${batchId.slice(0, 14)}... — all public QR scans now show Safety Recall immediately.`,
-    );
   }
 
   return (
@@ -420,13 +537,35 @@ export default function BrandDashboardPage() {
         </div>
       )}
 
-      {exportedLabels.length > 0 && (
+      <BrandAnalyticsPanel batches={batches} token={session?.token ?? null} />
+
+      {exportedLabels.length > 0 && (() => {
+        const totalInlinePages = Math.max(1, Math.ceil(exportedLabels.length / INLINE_LABELS_PER_PAGE));
+        const safePage = Math.min(inlinePreviewPage, totalInlinePages);
+        const pageSlice = exportedLabels.slice(
+          (safePage - 1) * INLINE_LABELS_PER_PAGE,
+          safePage * INLINE_LABELS_PER_PAGE,
+        );
+        return (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900">
-              Printable Packaging QR &amp; Scratch-Off Labels
-            </h2>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Printable Packaging QR &amp; Scratch-Off Labels
+              </h2>
+              <p className="text-xs text-slate-500">
+                Showing {pageSlice.length} of {exportedLabels.length} labels (Page {safePage} of{" "}
+                {totalInlinePages})
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => triggerCsvDownload(exportedLabels, exportedBatchId)}
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Download All Labels (CSV)
+              </button>
               <button
                 type="button"
                 onClick={() => setPrintPreviewOpen(true)}
@@ -436,7 +575,10 @@ export default function BrandDashboardPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setExportedLabels([])}
+                onClick={() => {
+                  setExportedLabels([]);
+                  setExportedBatchId(null);
+                }}
                 className="text-xs font-semibold text-slate-500 hover:text-slate-800"
               >
                 Close Preview
@@ -444,7 +586,7 @@ export default function BrandDashboardPage() {
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {exportedLabels.map((item) => (
+            {pageSlice.map((item) => (
               <QrCodeCard
                 key={item.unitId}
                 serial={item.serial}
@@ -454,8 +596,32 @@ export default function BrandDashboardPage() {
               />
             ))}
           </div>
+          {totalInlinePages > 1 && (
+            <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-xs">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setInlinePreviewPage((p) => Math.max(1, p - 1))}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="font-medium text-slate-600">
+                Page {safePage} of {totalInlinePages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalInlinePages}
+                onClick={() => setInlinePreviewPage((p) => Math.min(totalInlinePages, p + 1))}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          )}
         </section>
-      )}
+        );
+      })()}
 
       <div className="grid gap-8 lg:grid-cols-12">
         <div className="lg:col-span-4 space-y-6">
@@ -638,21 +804,96 @@ export default function BrandDashboardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleExportBatch(b.batchId, true)}
+                  onClick={() => void handleDownloadBatchCsv(b.batchId)}
+                  className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  Download All Labels (CSV)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPurgeConfirmBatchId(b.batchId)}
                   className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                 >
                   Export Labels &amp; Purge Secrets
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecallError(null);
+                    setRecallModalState({
+                      isOpen: true,
+                      mode: "unit",
+                      batchId: b.batchId,
+                      batchCode: b.batchCode,
+                    });
+                  }}
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  Flag Individual Unit
+                </button>
                 {!b.recalled && (
                   <button
                     type="button"
-                    onClick={() => void handleRecall(b.batchId)}
+                    onClick={() => {
+                      setRecallError(null);
+                      setRecallModalState({
+                        isOpen: true,
+                        mode: "batch",
+                        batchId: b.batchId,
+                        batchCode: b.batchCode,
+                      });
+                    }}
                     className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
                   >
                     Recall Entire Batch
                   </button>
                 )}
               </div>
+
+              {purgeConfirmBatchId === b.batchId && (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirm secret purge"
+                  className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-3"
+                >
+                  <p className="font-semibold">
+                    Warning: Purging permanently deletes all raw scratch secrets for {b.batchCode} from the database.
+                  </p>
+                  {!downloadedBatchIds[b.batchId] ? (
+                    <p>
+                      You must download the CSV export before purging secrets so your print line does not lose any labels.
+                    </p>
+                  ) : (
+                    <p className="text-emerald-800 font-medium">
+                      CSV export downloaded. You may now confirm secret purge.
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadBatchCsv(b.batchId)}
+                      className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                      Download All Labels (CSV) First
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!downloadedBatchIds[b.batchId]}
+                      onClick={() => void handleExportBatch(b.batchId, true)}
+                      className="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                    >
+                      Confirm Purge Secrets
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPurgeConfirmBatchId(null)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ))
           )}
@@ -665,6 +906,22 @@ export default function BrandDashboardPage() {
         onClose={() => setPrintPreviewOpen(false)}
       />
     )}
+    <BrandRecallModal
+      key={`${recallModalState.isOpen}-${recallModalState.mode}-${recallModalState.batchId}`}
+      isOpen={recallModalState.isOpen}
+      initialMode={recallModalState.mode}
+      batchId={recallModalState.batchId}
+      batchCode={recallModalState.batchCode}
+      isSubmitting={isRecalling}
+      error={recallError}
+      onClose={() => {
+        if (!isRecalling) {
+          setRecallModalState((prev) => ({ ...prev, isOpen: false }));
+          setRecallError(null);
+        }
+      }}
+      onSubmit={handleRecallSubmit}
+    />
     </>
   );
 }
