@@ -6,7 +6,7 @@ import { PasskeyOnboardingModal } from "@/components/PasskeyOnboardingModal";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { TransferCountdownCard } from "@/components/TransferCountdownCard";
 import { WarrantyCertificate } from "@/components/WarrantyCertificate";
-import { WarrantyClaimForm } from "@/components/WarrantyClaimForm";
+import { useI18n } from "@/lib/i18n";
 import { PUBLIC_CONFIG } from "@/lib/stellar";
 import { useWallet } from "@/lib/wallet-context";
 
@@ -33,6 +33,7 @@ const INITIAL_PRODUCTS: OwnedProductItem[] = [
 ];
 
 export default function OwnerPortalPage() {
+  const { t } = useI18n();
   const { session, connectPasskey, connectRoleKeypair, signContractAction } = useWallet();
   const [products, setProducts] = useState<OwnedProductItem[]>(INITIAL_PRODUCTS);
   const [transferCode, setTransferCode] = useState<string | null>(null);
@@ -85,6 +86,14 @@ export default function OwnerPortalPage() {
       void loadOwnerUnits(session.address, session.token);
     }
   }, [session?.address, session?.token, loadOwnerUnits]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const redeemParam = new URLSearchParams(window.location.search).get("redeem");
+    if (redeemParam) {
+      setRedeemCode(redeemParam);
+    }
+  }, []);
 
   async function handleConnectPasskey() {
     const connected = await connectPasskey("Veritag Owner Passkey");
@@ -181,11 +190,8 @@ export default function OwnerPortalPage() {
     <div className="mx-auto max-w-5xl px-4 py-10 space-y-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">My Authentic Products &amp; Warranties</h1>
-          <p className="text-sm text-slate-600">
-            Manage owned units, generate one-time resale transfer codes, or file warranty claims
-            with zero XLM required.
-          </p>
+          <h1 className="text-2xl font-bold text-slate-900">{t("ownership.portalTitle")}</h1>
+          <p className="text-sm text-slate-600">{t("ownership.portalSubtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -197,26 +203,26 @@ export default function OwnerPortalPage() {
                 setPasskeyOnboardingOpen(true);
               }
             }}
-            className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+            className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             {session
               ? `${session.label}: ${session.address.slice(0, 8)}...`
-              : "Create Passkey Wallet"}
+              : t("ownership.createPasskeyWallet")}
           </button>
           {!session && (
             <button
               type="button"
               onClick={() => void connectRoleKeypair("owner")}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
-              Quick Owner Signer
+              {t("ownership.quickOwnerSigner")}
             </button>
           )}
         </div>
       </div>
 
       {feedback && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200">
           {feedback}
         </div>
       )}
@@ -232,16 +238,16 @@ export default function OwnerPortalPage() {
             products.map((item) => (
             <div
               key={item.unitId}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 dark:border-slate-800 dark:bg-slate-900"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <span className="text-xs font-semibold text-blue-600">{item.brandDomain}</span>
-                  <h2 className="text-lg font-bold text-slate-900">{item.model}</h2>
-                  <p className="font-mono text-xs text-slate-500">Unit ID: {item.unitId}</p>
+                  <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">{item.brandDomain}</span>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{item.model}</h2>
+                  <p className="font-mono text-xs text-slate-600 dark:text-slate-400">Unit ID: {item.unitId}</p>
                 </div>
                 <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
-                  {item.warrantyDaysRemaining} days warranty left
+                  {t("ownership.daysWarrantyLeft", { days: item.warrantyDaysRemaining })}
                 </span>
               </div>
 
@@ -249,17 +255,33 @@ export default function OwnerPortalPage() {
                 <button
                   type="button"
                   onClick={() => void handleGenerateTransferCode(item.unitId)}
-                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
-                  Create Resale Transfer Code
+                  {t("ownership.createTransferCode")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedCertUnit(item)}
-                  className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
                 >
-                  Download Warranty Certificate
+                  {t("ownership.downloadCertificate")}
                 </button>
+                <div className="flex gap-2 sm:col-span-2">
+                  <input
+                    type="text"
+                    placeholder={t("ownership.serviceCenterPlaceholder")}
+                    value={serviceCenterAddr}
+                    onChange={(e) => setServiceCenterAddr(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleFileClaim(item.unitId)}
+                    className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:hover:bg-blue-500"
+                  >
+                    {t("ownership.fileClaim")}
+                  </button>
+                </div>
               </div>
 
               {transferCode && (
@@ -276,27 +298,26 @@ export default function OwnerPortalPage() {
 
         <form
           onSubmit={handleRedeemSubmit}
-          className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 h-fit"
+          className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 h-fit dark:border-slate-800 dark:bg-slate-900"
         >
-          <h2 className="text-base font-bold text-slate-900">Redeem Resale Transfer</h2>
-          <p className="text-xs text-slate-500">
-            Buying a second-hand item? Enter the Unit ID and seller&apos;s one-time code to claim
-            ownership and preserve its remaining warranty.
-          </p>
+          <h2 className="text-base font-bold text-slate-900">{t("ownership.redeemTitle")}</h2>
+          <p className="text-xs text-slate-500">{t("ownership.redeemSubtitle")}</p>
           <div>
-            <label className="block text-xs font-semibold uppercase text-slate-600">Unit ID</label>
+            <label className="block text-xs font-semibold uppercase text-slate-600">
+              {t("ownership.unitIdLabel")}
+            </label>
             <input
               type="text"
               required
               placeholder="64-char hex unit ID"
               value={redeemUnitId}
               onChange={(e) => setRedeemUnitId(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
           <div>
             <label className="block text-xs font-semibold uppercase text-slate-600">
-              One-Time Transfer Code
+              {t("ownership.transferCodeInputLabel")}
             </label>
             <input
               type="text"
@@ -304,14 +325,14 @@ export default function OwnerPortalPage() {
               placeholder="XFER-XXXX-XXXXXX"
               value={redeemCode}
               onChange={(e) => setRedeemCode(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
           <button
             type="submit"
-            className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+            className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
-            Redeem &amp; Transfer Ownership
+            {t("ownership.redeemButton")}
           </button>
         </form>
       </div>

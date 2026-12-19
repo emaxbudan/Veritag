@@ -12,6 +12,7 @@ import {
   type PrintableTagRow,
 } from "@/components/QrPrintPreviewModal";
 import { TableSkeleton } from "@/components/TableSkeleton";
+import { useI18n } from "@/lib/i18n";
 import { PUBLIC_CONFIG } from "@/lib/stellar";
 import { useWallet } from "@/lib/wallet-context";
 
@@ -29,6 +30,7 @@ interface BrandBatchSummary {
 }
 
 export default function BrandDashboardPage() {
+  const { t } = useI18n();
   const { session, connectRoleKeypair, connectFreighter, signContractAction } = useWallet();
   const [domain, setDomain] = useState("chronos-watches.swiss");
   const [domainVerified, setDomainVerified] = useState(true);
@@ -510,11 +512,8 @@ export default function BrandDashboardPage() {
     <div className="mx-auto max-w-6xl px-4 py-10 space-y-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Manufacturer Brand Console</h1>
-          <p className="text-sm text-slate-600">
-            Commit production batches in a single Soroban write, export print-line SVG QR &amp;
-            scratch-off secrets, and manage recalls.
-          </p>
+          <h1 className="text-2xl font-bold text-slate-900">{t("brand.consoleTitle")}</h1>
+          <p className="text-sm text-slate-600">{t("brand.consoleSubtitle")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!session && (
@@ -522,76 +521,53 @@ export default function BrandDashboardPage() {
               <button
                 type="button"
                 onClick={() => void connectFreighter()}
-                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
               >
-                Connect Freighter
+                {t("brand.connectFreighter")}
               </button>
               <button
                 type="button"
                 onClick={() => void connectRoleKeypair("brand")}
-                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Use Brand Signer
+                {t("brand.useBrandSigner")}
               </button>
             </>
           )}
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800">
-            {domainVerified ? `stellar.toml Verified · ${domain}` : `Unverified · ${domain}`}
+            {domainVerified
+              ? t("brand.verifiedToml", { domain })
+              : t("brand.unverifiedToml", { domain })}
           </div>
         </div>
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200">
           {notice}
         </div>
       )}
 
-      <BrandAnalyticsPanel batches={batches} token={session?.token ?? null} />
-
-      {exportedLabels.length > 0 && (() => {
-        const totalInlinePages = Math.max(1, Math.ceil(exportedLabels.length / INLINE_LABELS_PER_PAGE));
-        const safePage = Math.min(inlinePreviewPage, totalInlinePages);
-        const pageSlice = exportedLabels.slice(
-          (safePage - 1) * INLINE_LABELS_PER_PAGE,
-          safePage * INLINE_LABELS_PER_PAGE,
-        );
-        return (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Printable Packaging QR &amp; Scratch-Off Labels
-              </h2>
-              <p className="text-xs text-slate-500">
-                Showing {pageSlice.length} of {exportedLabels.length} labels (Page {safePage} of{" "}
-                {totalInlinePages})
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => triggerCsvDownload(exportedLabels, exportedBatchId)}
-                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                Download All Labels (CSV)
-              </button>
+      {exportedLabels.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Printable Packaging QR &amp; Scratch-Off Labels
+            </h2>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setPrintPreviewOpen(true)}
-                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Open Print Preview
+                {t("brand.openPrintPreview")}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setExportedLabels([]);
-                  setExportedBatchId(null);
-                }}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                onClick={() => setExportedLabels([])}
+                className="text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
               >
-                Close Preview
+                {t("brand.closePreview")}
               </button>
             </div>
           </div>
@@ -638,7 +614,7 @@ export default function BrandDashboardPage() {
           <div
             role="tablist"
             aria-label="Batch creation mode"
-            className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1"
+            className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-900"
           >
             <button
               type="button"
@@ -647,8 +623,8 @@ export default function BrandDashboardPage() {
               onClick={() => setBatchMode("quick")}
               className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 batchMode === "quick"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
               }`}
             >
               Quick Generate
@@ -660,8 +636,8 @@ export default function BrandDashboardPage() {
               onClick={() => setBatchMode("csv")}
               className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 batchMode === "csv"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
               }`}
             >
               CSV / JSON Batch Upload
@@ -671,48 +647,50 @@ export default function BrandDashboardPage() {
           {batchMode === "quick" ? (
             <form
               onSubmit={handleCommitBatch}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 dark:border-slate-800 dark:bg-slate-900"
             >
-              <h2 className="text-base font-bold text-slate-900">Commit New Production Batch</h2>
+              <h2 className="text-base font-bold text-slate-900">{t("brand.commitBatchTitle")}</h2>
               <div>
                 <label className="block text-xs font-semibold uppercase text-slate-600">
-                  Batch Lot Code
+                  {t("brand.batchCodeLabel")}
                 </label>
                 <input
                   type="text"
                   required
                   value={batchCode}
                   onChange={(e) => setBatchCode(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase text-slate-600">
-                  Product Model / Metadata
+                  {t("brand.productModelLabel")}
                 </label>
                 <input
                   type="text"
                   required
                   value={productSku}
                   onChange={(e) => setProductSku(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600">Units</label>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">
+                    {t("brand.unitsLabel")}
+                  </label>
                   <input
                     type="number"
                     min={1}
                     max={50000}
                     value={unitCount}
                     onChange={(e) => setUnitCount(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase text-slate-600">
-                    Warranty (Mo)
+                    {t("brand.warrantyMonthsLabel")}
                   </label>
                   <input
                     type="number"
@@ -720,15 +698,15 @@ export default function BrandDashboardPage() {
                     max={240}
                     value={warrantyMonths}
                     onChange={(e) => setWarrantyMonths(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
               </div>
               <button
                 type="submit"
-                className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+                className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Generate Merkle Root &amp; Commit
+                {t("brand.commitBatchButton")}
               </button>
             </form>
           ) : (
@@ -736,29 +714,27 @@ export default function BrandDashboardPage() {
           )}
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-            <h2 className="text-base font-bold text-slate-900">
-              Domain &amp; Service Center Registry
-            </h2>
+            <h2 className="text-base font-bold text-slate-900">{t("brand.registryTitle")}</h2>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={domain}
                 onChange={(e) => setDomain(e.target.value)}
                 placeholder="brand-domain.com"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
               <button
                 type="button"
                 onClick={() => void handleRegisterAndVerifyDomain()}
-                className="shrink-0 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                className="shrink-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
               >
-                Verify TOML
+                {t("brand.verifyTomlButton")}
               </button>
             </div>
 
             <form onSubmit={handleAuthorizeServiceCenter} className="space-y-2">
               <label className="block text-xs font-semibold uppercase text-slate-600">
-                Authorize Service Center (G...)
+                {t("brand.authorizeCenterLabel")}
               </label>
               <div className="flex gap-2">
                 <input
@@ -766,11 +742,11 @@ export default function BrandDashboardPage() {
                   placeholder="G... service center address"
                   value={serviceCenterInput}
                   onChange={(e) => setServiceCenterInput(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
                 <button
                   type="submit"
-                  className="shrink-0 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  className="shrink-0 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:hover:bg-blue-500"
                 >
                   Authorize
                 </button>
@@ -779,13 +755,13 @@ export default function BrandDashboardPage() {
 
             {authorizedCenters.length > 0 && (
               <div className="space-y-1">
-                <div className="text-[11px] font-semibold uppercase text-slate-500">
+                <div className="text-[11px] font-semibold uppercase text-slate-600 dark:text-slate-400">
                   Authorized Service Centers ({authorizedCenters.length})
                 </div>
                 {authorizedCenters.map((sc) => (
                   <div
                     key={sc}
-                    className="truncate rounded bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-600"
+                    className="truncate rounded bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                   >
                     {sc}
                   </div>
@@ -805,18 +781,20 @@ export default function BrandDashboardPage() {
             batches.map((b) => (
             <div
               key={b.batchId}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 dark:border-slate-800 dark:bg-slate-900"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900">{b.batchCode}</h3>
-                  <p className="font-mono text-xs text-slate-500">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">{b.batchCode}</h3>
+                  <p className="font-mono text-xs text-slate-600 dark:text-slate-400">
                     Batch ID: {b.batchId.slice(0, 20)}... · Root: {b.merkleRoot.slice(0, 16)}...
                   </p>
                 </div>
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                    b.recalled ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800"
+                    b.recalled
+                      ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
+                      : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
                   }`}
                 >
                   {b.recalled ? "Recalled" : "Committed On-Chain"}
@@ -824,20 +802,20 @@ export default function BrandDashboardPage() {
               </div>
 
               <div className="grid grid-cols-3 gap-3 text-sm">
-                <div className="rounded-xl bg-slate-50 p-3">
-                  <div className="text-xs text-slate-500">Batch Size</div>
-                  <div className="font-bold text-slate-900">{b.unitCount.toLocaleString()}</div>
+                <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Batch Size</div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100">{b.unitCount.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl bg-slate-50 p-3">
-                  <div className="text-xs text-slate-500">Activated Units</div>
-                  <div className="font-bold text-slate-900">
+                <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Activated Units</div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100">
                     {b.activatedCount.toLocaleString()} (
                     {Math.round((b.activatedCount / Math.max(1, b.unitCount)) * 100)}%)
                   </div>
                 </div>
-                <div className="rounded-xl bg-slate-50 p-3">
-                  <div className="text-xs text-slate-500">Warranty</div>
-                  <div className="font-bold text-slate-900">{b.warrantyMonths} months</div>
+                <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Warranty</div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100">{b.warrantyMonths} months</div>
                 </div>
               </div>
 
@@ -845,21 +823,14 @@ export default function BrandDashboardPage() {
                 <button
                   type="button"
                   onClick={() => void handleExportBatch(b.batchId, false)}
-                  className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
                   Preview Printable QR Labels
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleDownloadBatchCsv(b.batchId)}
-                  className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                >
-                  Download All Labels (CSV)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPurgeConfirmBatchId(b.batchId)}
-                  className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  onClick={() => void handleExportBatch(b.batchId, true)}
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
                   Export Labels &amp; Purge Secrets
                 </button>
@@ -881,16 +852,8 @@ export default function BrandDashboardPage() {
                 {!b.recalled && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setRecallError(null);
-                      setRecallModalState({
-                        isOpen: true,
-                        mode: "batch",
-                        batchId: b.batchId,
-                        batchCode: b.batchCode,
-                      });
-                    }}
-                    className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+                    onClick={() => void handleRecall(b.batchId)}
+                    className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300 dark:hover:bg-red-900/60"
                   >
                     Recall Entire Batch
                   </button>
